@@ -14,10 +14,11 @@ React وTypeScript وVite وReact Router وTailwind CSS وTanStack Query وAxios
 
 - تسجيل الدخول عبر `POST /identity/token/generate` والتحقق من المستخدم عبر `GET /identity/current-user/claims`.
 - تجديد الرموز والخروج عبر نقاط الهوية في الخادم.
-- ملخص اليوم من `GET /api/v1.0/dashboard/stats`.
-- الفروع المتاحة للحساب من `GET /api/v1.0/branches`.
-- أوامر الشغل من `GET /api/v1.0/workorders`.
+- ملخص اليوم من `GET /api/v1/dashboard/stats`.
+- الفروع المتاحة للحساب من `GET /api/v1/branches`.
+- أوامر الشغل من `GET /api/v1/workorders`.
 - واجهة RTL عربية متجاوبة مع حالات التحميل والخطأ والبيانات الفارغة.
+- تستخدم الواجهة مسارات hash ليعمل تحديث الصفحة والروابط المباشرة دون إعداد إعادة كتابة لمسارات SPA على الاستضافة.
 
 ## قيود التنفيذ
 

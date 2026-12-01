@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { authApi, branchesApi, customersApi, dashboardApi, employeesApi, healthApi, invoicesApi, laborsApi, repairTasksApi, settingsApi, workOrdersApi, type AccessScope, type CustomerInput, type OrderState, type RepairTask, type Spot, type WorkOrderFilters } from './api'
+import { authApi, branchesApi, customersApi, dashboardApi, employeesApi, healthApi, invoicesApi, laborsApi, repairTasksApi, settingsApi, workOrdersApi, type AccessScope, type CurrentUser, type CustomerInput, type OrderState, type RepairTask, type Spot, type WorkOrderFilters } from './api'
 import { getCairoUtcDayRange } from './timezone'
 
 const useRefresh = (...keys: string[]) => { const qc=useQueryClient(); return () => keys.forEach(key=>void qc.invalidateQueries({queryKey:[key]})) }
@@ -7,7 +7,16 @@ export const useCurrentUser = (enabled=true) => useQuery({queryKey:['me'],queryF
 export const useLogin = () => useMutation({mutationFn:({email,password}:{email:string;password:string})=>authApi.login(email,password)})
 export const useRefreshToken = () => useMutation({mutationFn:authApi.refresh})
 export const useLogout = () => useMutation({mutationFn:authApi.logout})
-export const useChangePassword = () => useMutation({mutationFn:({currentPassword,newPassword}:{currentPassword:string;newPassword:string})=>authApi.changePassword(currentPassword,newPassword)})
+export const useChangePassword = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({currentPassword,newPassword}:{currentPassword:string;newPassword:string}) => {
+      const currentUser = qc.getQueryData<CurrentUser>(['me'])
+      if (!currentUser) throw new Error('Could not identify the current user. Refresh and try again.')
+      return authApi.changePassword(currentUser.userId,currentPassword,newPassword)
+    },
+  })
+}
 export const useBranches = () => useQuery({queryKey:['branches'],queryFn:branchesApi.list})
 export const useBranch = (id?:string) => useQuery({queryKey:['branch',id],queryFn:()=>branchesApi.byId(id!),enabled:Boolean(id)})
 export const useBranchEmployees = (id?:string,enabled=true) => useQuery({queryKey:['branchEmployees',id],queryFn:()=>branchesApi.employees(id!),enabled:Boolean(id)&&enabled})

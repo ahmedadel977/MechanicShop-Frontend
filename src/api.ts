@@ -18,6 +18,7 @@ export type RepairTask = { repairTaskId: string; name: string; estimatedDuration
 export type OrderState = 0 | 1 | 2 | 3
 export type Spot = 0 | 1 | 2 | 3
 export type WorkOrder = { workOrderId: string; branchId: string; rowVersion: string; invoiceId?: string | null; vehicle?: Vehicle | null; customer?: string | null; labor?: Labor | null; state: OrderState; spot: Spot; startAtUtc: string; endAtUtc: string; repairTasks: RepairTask[] | string[]; totalPartCost?: number; totalLaborCost?: number; totalCost?: number; totalDurationInMins?: number; createdAt?: string }
+export type WorkOrderListItem = Omit<WorkOrder, 'labor' | 'repairTasks'> & { labor?: Labor | string | null; repairTasks: string[] }
 export type Page<T> = { pageNumber: number; pageSize: number; totalPages: number; totalCount: number; items: T[] }
 export type WorkOrderFilters = { page?: number; pageSize?: number; searchTerm?: string; sortColumn?: string; sortDirection?: string; state?: OrderState; vehicleId?: string; laborId?: string; startDateFrom?: string; startDateTo?: string; endDateFrom?: string; endDateTo?: string; spot?: Spot }
 export type Stats = { date: string; total: number; scheduled: number; inProgress: number; completed: number; cancelled: number; totalRevenue: number; totalPartsCost: number; totalLaborCost: number; netProfit: number; profitMargin: number; completionRate: number; averageRevenuePerOrder: number; uniqueVehicles: number; uniqueCustomers: number }
@@ -39,7 +40,8 @@ const refreshSession = (tokens: Tokens): Promise<Tokens | null> => {
 }
 api.interceptors.response.use(r => r, async (error: AxiosError) => {
   const original = error.config as RetriableConfig | undefined
-  if (error.response?.status === 401 && original && !original._retried && !original.url?.includes('/identity/')) {
+  const isTokenEndpoint = original?.url?.includes('/identity/token/generate') || original?.url?.includes('/identity/token/refresh-token')
+  if (error.response?.status === 401 && original && !original._retried && !isTokenEndpoint) {
     const tokens = getTokens()
     if (!tokens) { saveTokens(null); window.dispatchEvent(new Event('auth:expired')); throw error }
     original._retried = true
@@ -61,12 +63,12 @@ export const apiErrorMessage = (error: unknown) => {
   return error.message || 'Could not connect to the server.'
 }
 export const isConcurrencyConflict = (error: unknown) => axios.isAxiosError(error) && error.response?.status === 409
-const v1 = '/api/v1.0'
+const v1 = '/api/v1'
 export const authApi = {
   login: async (email: string, password: string) => { const { data } = await api.post<Tokens>('/identity/token/generate', { email, password }); saveTokens(data); return data },
   refresh: async () => { const t = getTokens(); if (!t) throw new Error('There is no active session.'); const renewed = await refreshSession(t); if (!renewed) throw new Error('The session could not be refreshed.'); return renewed },
   logout: async () => { try { await api.post('/identity/logout') } finally { saveTokens(null) } },
-  changePassword: async (currentPassword: string, newPassword: string) => { await api.post('/identity/change-password', { currentPassword, newPassword }) },
+  changePassword: async (userId: string, currentPassword: string, newPassword: string) => { await api.post('/identity/change-password', { userId, currentPassword, newPassword }) },
   currentUser: async () => (await api.get<CurrentUser>('/identity/current-user/claims')).data,
 }
 export const getHubAccessToken = async (): Promise<string> => {
@@ -117,7 +119,7 @@ export const invoicesApi = {
   settle: async (id: string) => { await api.put(`${v1}/invoices/${id}/payments`) },
 }
 export const workOrdersApi = {
-  list: async (filters: WorkOrderFilters = {}) => (await api.get<Page<WorkOrder>>(`${v1}/workorders`, { params: { page: 1, pageSize: 20, ...filters } })).data,
+  list: async (filters: WorkOrderFilters = {}) => (await api.get<Page<WorkOrderListItem>>(`${v1}/workorders`, { params: { page: 1, pageSize: 20, ...filters } })).data,
   byId: async (id: string) => (await api.get<WorkOrder>(`${v1}/workorders/${id}`)).data,
   create: async (data: { spot: Spot; vehicleId: string; branchId?: string; repairTaskIds: string[]; laborId: string; startAtUtc: string }) => (await api.post<WorkOrder>(`${v1}/workorders`, data)).data,
   relocate: async (id: string, data: { newStartAtUtc: string; newSpot: Spot; rowVersion: string }) => { await api.put(`${v1}/workorders/${id}/relocation`, data) },
