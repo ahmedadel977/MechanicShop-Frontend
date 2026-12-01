@@ -45,4 +45,3 @@ export const useDeleteWorkOrder = () => {const refresh=useRefresh('workOrders','
 export const useSchedule = (date:string,laborId?:string) => useQuery({queryKey:['schedule',date,laborId],queryFn:()=>workOrdersApi.schedule(date,laborId)})
 export const useOperatingHours = () => useQuery({queryKey:['operatingHours'],queryFn:settingsApi.operatingHours})
 export const useHealthCheck = () => useQuery({queryKey:['health'],queryFn:healthApi.check,enabled:false,retry:false})
-

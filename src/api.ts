@@ -33,14 +33,17 @@ const saveTokens = (tokens: Tokens | null) => tokens ? localStorage.setItem(toke
 api.interceptors.request.use(config => { const token = getTokens()?.accessToken; if (token) config.headers.Authorization = `Bearer ${token}`; return config })
 type RetriableConfig = InternalAxiosRequestConfig & { _retried?: boolean }
 let refreshing: Promise<Tokens | null> | null = null
+const refreshSession = (tokens: Tokens): Promise<Tokens | null> => {
+  refreshing ??= api.post<Tokens>('/identity/token/refresh-token', { refreshToken: tokens.refreshToken, expiredAccessToken: tokens.accessToken }).then(r => { saveTokens(r.data); return r.data }).catch(() => { saveTokens(null); window.dispatchEvent(new Event('auth:expired')); return null }).finally(() => { refreshing = null })
+  return refreshing
+}
 api.interceptors.response.use(r => r, async (error: AxiosError) => {
   const original = error.config as RetriableConfig | undefined
   if (error.response?.status === 401 && original && !original._retried && !original.url?.includes('/identity/')) {
     const tokens = getTokens()
     if (!tokens) { saveTokens(null); window.dispatchEvent(new Event('auth:expired')); throw error }
     original._retried = true
-    refreshing ??= axios.post<Tokens>(`${baseURL}/identity/token/refresh-token`, { refreshToken: tokens.refreshToken, expiredAccessToken: tokens.accessToken }).then(r => { saveTokens(r.data); return r.data }).catch(() => { saveTokens(null); window.dispatchEvent(new Event('auth:expired')); return null }).finally(() => { refreshing = null })
-    const renewed = await refreshing
+    const renewed = await refreshSession(tokens)
     if (renewed) { original.headers.Authorization = `Bearer ${renewed.accessToken}`; return api(original) }
   }
   throw error
@@ -61,10 +64,21 @@ export const isConcurrencyConflict = (error: unknown) => axios.isAxiosError(erro
 const v1 = '/api/v1.0'
 export const authApi = {
   login: async (email: string, password: string) => { const { data } = await api.post<Tokens>('/identity/token/generate', { email, password }); saveTokens(data); return data },
-  refresh: async () => { const t = getTokens(); if (!t) throw new Error('There is no active session.'); const { data } = await api.post<Tokens>('/identity/token/refresh-token', { refreshToken: t.refreshToken, expiredAccessToken: t.accessToken }); saveTokens(data); return data },
+  refresh: async () => { const t = getTokens(); if (!t) throw new Error('There is no active session.'); const renewed = await refreshSession(t); if (!renewed) throw new Error('The session could not be refreshed.'); return renewed },
   logout: async () => { try { await api.post('/identity/logout') } finally { saveTokens(null) } },
   changePassword: async (currentPassword: string, newPassword: string) => { await api.post('/identity/change-password', { currentPassword, newPassword }) },
   currentUser: async () => (await api.get<CurrentUser>('/identity/current-user/claims')).data,
+}
+export const getHubAccessToken = async (): Promise<string> => {
+  const tokens = getTokens()
+  if (!tokens) return ''
+  const expiresAt = Date.parse(tokens.expiresOnUtc)
+  if (Number.isFinite(expiresAt) && expiresAt - Date.now() < 60_000) {
+    const renewed = await refreshSession(tokens)
+    if (!renewed) throw new Error('The session expired before the live connection could authenticate.')
+    return renewed.accessToken
+  }
+  return tokens.accessToken
 }
 export const branchesApi = {
   list: async () => (await api.get<Branch[]>(`${v1}/branches`)).data,
